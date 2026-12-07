@@ -1,10 +1,12 @@
-import { useState, useEffect, useContext } from 'react';
+import { useState, useContext } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ShopContext } from '../config/ShopContext.jsx';
 import { IoHeart, IoHeartOutline } from "react-icons/io5"; 
 import Swal from 'sweetalert2';
 import { toast } from 'react-toastify';
 import { optimizeImage } from '../Utility/image';
+import { Reveal, LoadingImage } from './Motion';
+import useCanHover from '../Utility/useCanHover';
 
 const WishlistCard = ({ product }) => {
     // Destructure variants to check stock
@@ -20,23 +22,21 @@ const WishlistCard = ({ product }) => {
     // Only treat it as a sale when the compare price is actually higher
     const hasDiscount = Number(comparePrice) > Number(price);
     const discountPct = hasDiscount ? Math.round(((comparePrice - price) / comparePrice) * 100) : 0;
-    const hoverImage = images?.[1];
 
-    const [imageLoaded, setImageLoaded] = useState(false);
+    // Second photo cross-fades in on hover — mouse/trackpad devices only, and only
+    // once it has fully loaded, so touch screens never flicker between photos.
+    const canHover = useCanHover();
+    const hoverSrc = images?.[1] ? optimizeImage(images[1], 500) : '';
+    const showHoverImage = canHover && !!hoverSrc;
+    const [hoverLoadedSrc, setHoverLoadedSrc] = useState(null);
+    const hoverReady = hoverLoadedSrc === hoverSrc;
+
     const [isRemoving, setIsRemoving] = useState(false);
     const [isAdding, setIsAdding] = useState(false);
 
     const { addToCart, user, removeFromWishlist, cartItems } = useContext(ShopContext);
     const navigate = useNavigate();
     const location = useLocation();
-
-    useEffect(() => {
-        if (hoverImage) {
-            const img = new Image();
-            img.src = hoverImage;
-            img.onload = () => setImageLoaded(true);
-        }
-    }, [hoverImage]);
 
     const handleRemove = (e) => {
         e.preventDefault();
@@ -114,6 +114,7 @@ const WishlistCard = ({ product }) => {
     };
 
     return (
+        <Reveal className="h-full">
         <div 
             className={`card-item mx-1 bg-gray-100 flex flex-col h-full rounded-xl overflow-hidden border border-gray-200 shadow-sm transition-all duration-300 ease-in-out
                 ${isRemoving ? 'opacity-0 scale-95 blur-sm' : 'opacity-100 scale-100 hover:drop-shadow-lg'}
@@ -129,24 +130,24 @@ const WishlistCard = ({ product }) => {
                 )}
 
                 <Link to={`/product/${id}`}>
-                    {hoverImage && (
-                        <img
-                            className={`w-full h-full object-cover absolute inset-0 transition-transform duration-700 ease-in-out group-hover:scale-110`}
-                            src={optimizeImage(hoverImage, 500)}
-                            alt=""
-                            loading="lazy"
-                            decoding="async"
-                        />
-                    )}
-                    <img
-                        className={`w-full h-full object-cover absolute inset-0 z-10 transition-all duration-700 ease-in-out group-hover:scale-110 ${
-                            imageLoaded && hoverImage ? 'group-hover:opacity-0' : 'opacity-100'
-                        }`}
+                    <LoadingImage
+                        className="w-full h-full object-cover absolute inset-0 z-10 transition-transform duration-700 ease-in-out group-hover:scale-105"
                         src={optimizeImage(displayImage, 500)}
                         alt={title}
                         loading="lazy"
                         decoding="async"
                     />
+                    {showHoverImage && (
+                        <img
+                            className={`w-full h-full object-cover absolute inset-0 z-12 pointer-events-none opacity-0 transition-[opacity,scale] duration-700 ease-in-out ${hoverReady ? 'group-hover:opacity-100 group-hover:scale-105' : ''}`}
+                            src={hoverSrc}
+                            alt=""
+                            aria-hidden="true"
+                            loading="lazy"
+                            decoding="async"
+                            onLoad={() => setHoverLoadedSrc(hoverSrc)}
+                        />
+                    )}
                 </Link>
 
                 <button
@@ -216,6 +217,7 @@ const WishlistCard = ({ product }) => {
                 </div>
             </div>
         </div>
+        </Reveal>
     );
 };
 

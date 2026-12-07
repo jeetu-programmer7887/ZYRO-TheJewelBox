@@ -450,3 +450,89 @@ text-shadow: 2px 0 #000000, -2px 0 rgb(255, 255, 255), 0 2px rgb(0, 0, 0) , 0 -2
   0%, 100% { opacity: 1; }
   50% { opacity: 0.2; }
 }
+
+/* ==========================================================================
+   ZYRO motion system — shared by the product page, cards, cart, wishlist
+   (components in src/Components/Motion.jsx)
+   ========================================================================== */
+@keyframes infinity-flow {
+  0% { stroke-dashoffset: 440; }
+  100% { stroke-dashoffset: 0; }
+}
+.animate-infinity {
+  animation: infinity-flow 2.5s linear infinite;
+}
+
+@keyframes zy-rise {
+  from { opacity: 0; transform: translate3d(0, 22px, 0); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes zy-fade {
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes zy-num-pop {
+  0% { transform: translate3d(0, -40%, 0); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+
+/* Staggered page entrance: add .zy-rise and set style={{ '--d': '120ms' }} */
+.zy-rise {
+  opacity: 0;
+  animation: zy-rise .9s cubic-bezier(.22, 1, .36, 1) forwards;
+  animation-delay: var(--d, 0ms);
+}
+.zy-fade {
+  animation: zy-fade .6s cubic-bezier(.22, 1, .36, 1) both;
+}
+
+/* Scroll reveal (driven by <Reveal>) */
+.zy-reveal {
+  opacity: 0;
+  transform: translate3d(0, 28px, 0);
+  transition: opacity .9s cubic-bezier(.22, 1, .36, 1), transform .9s cubic-bezier(.22, 1, .36, 1);
+}
+.zy-reveal.is-in {
+  opacity: 1;
+  transform: none;
+}
+
+/* Number tick (e.g. cart quantity): key the element on its value */
+.zy-num-pop {
+  display: inline-block;
+  animation: zy-num-pop .35s cubic-bezier(.22, 1, .36, 1);
+}
+
+/* Image loading overlay (driven by <LoadingImage>) */
+.zy-img-loader {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-lightPink);
+  pointer-events: none;
+  transition: opacity .6s ease;
+}
+.zy-img-loader.is-done {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zy-rise,
+  .zy-reveal,
+  .zy-fade,
+  .zy-num-pop {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .animate-infinity {
+    animation-duration: 6s;
+  }
+  .zy-img-loader {
+    transition: none;
+  }
+}

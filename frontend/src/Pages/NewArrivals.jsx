@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import SkeletonCard from '../Components/Skeleton'
 import Cards from '../Components/Cards'
 import { useNewArrivals } from '../Utility/useProducts'
+import { Reveal } from '../Components/Motion'
 
 const NewArrivals = () => {
   const { items: newArrivals, loading: productsLoading } = useNewArrivals();
@@ -24,12 +25,12 @@ const NewArrivals = () => {
       </div>
 
       <div className="px-4 md:px-10 mt-12 md:mt-20 py-5">
-        <div className="text-center mb-8 md:mb-12">
+        <Reveal className="text-center mb-8 md:mb-12">
           <p className="text-xs md:text-sm tracking-[0.2em] text-gray-400 title mb-2 md:mb-3">BROWSE</p>
           <div className="text-center font- tracking-widest text-4xl md:text-6xl w-full text-(--color-gold) font-cinzel leading-tight uppercase">
             NEW <span className='para block md:inline'>ARRIVALS COLLECTION</span>
           </div>
-        </div>
+        </Reveal>
       </div>
 
       <div className="cardsContainer mx-auto w-full max-w-360 px-4 md:px-8 lg:px-6 grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-20">
