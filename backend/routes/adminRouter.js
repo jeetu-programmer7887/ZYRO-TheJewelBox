@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { authAdmin } from '../middleware/authAdmin.js';
 import { verifyAdmin } from '../controllers/userController.js';
 import { addProduct, editProduct, getAdminDetails, getOrders, logoutAdmin, removeProduct, updateOrderStatus,
-    getDashboardStats, exportOrdersData, contactUs, retryRefund
+    getDashboardStats, exportOrdersData, contactUs, retryRefund, listAdminProducts
  } from '../controllers/adminController.js';
 import upload from '../middleware/multer.js';
 
@@ -23,6 +23,7 @@ adminRouter.post('/add',
         { name: "image4", maxCount: 1 },
     ]), addProduct);
 
+adminRouter.get('/products', authAdmin, listAdminProducts);
 adminRouter.get('/get-orders', authAdmin, getOrders);
 adminRouter.patch('/update-order', authAdmin, updateOrderStatus);
 adminRouter.post('/orders/:orderId/refund', authAdmin, retryRefund);

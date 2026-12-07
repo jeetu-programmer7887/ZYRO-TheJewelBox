@@ -23,6 +23,68 @@ const logoutAdmin = (req, res) => {
   return res.status(200).json({ success: true, message: "Admin Logged out." });
 };
 
+// Inventory list for the admin panel (includes inactive products)
+// GET /api/admin/products?search=&category=&stock=low|out&page=1&limit=50
+// Pass export=true to get every matching product (for the CSV export).
+const listAdminProducts = async (req, res) => {
+  try {
+    const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 100) : "";
+    const category = typeof req.query.category === "string" ? req.query.category.slice(0, 50) : "";
+    const stock = req.query.stock;
+    const exportAll = req.query.export === "true";
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(Math.max(1, Number.parseInt(req.query.limit, 10) || 50), 100);
+
+    const match = {};
+    if (search) match.title = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    if (category && category !== "All") match.category = category;
+
+    const stockMatch =
+      stock === "low" ? { totalStock: { $gt: 0, $lt: 10 } } :
+      stock === "out" ? { totalStock: { $lte: 0 } } :
+      null;
+
+    const pipeline = [
+      { $match: match },
+      { $addFields: { totalStock: { $sum: "$variants.stock" } } },
+      ...(stockMatch ? [{ $match: stockMatch }] : []),
+      { $sort: { createdAt: -1, _id: -1 } },
+      {
+        $project: {
+          title: 1, slug: 1, category: 1, price: 1, isActive: 1, createdAt: 1,
+          thumbnail: 1, variants: 1, totalStock: 1, images: { $slice: ["$images", 1] },
+        },
+      },
+      {
+        $facet: {
+          // $facet needs at least one stage per output, hence the no-op $match
+          items: exportAll ? [{ $match: {} }] : [{ $skip: (page - 1) * limit }, { $limit: limit }],
+          total: [{ $count: "n" }],
+        },
+      },
+    ];
+
+    const [[result], categories] = await Promise.all([
+      productModel.aggregate(pipeline),
+      productModel.distinct("category"),
+    ]);
+    const total = result.total[0]?.n || 0;
+
+    res.set('Cache-Control', 'no-store');
+    return res.json({
+      success: true,
+      items: result.items,
+      total,
+      page,
+      hasMore: !exportAll && page * limit < total,
+      categories: categories.sort(),
+    });
+  } catch (error) {
+    console.error("Admin Product List Error:", error);
+    return res.status(500).json({ success: false, message: "Couldn't load products" });
+  }
+};
+
 const removeProduct = async (req, res) => {
   try {
     const prodId = req.params.id;
@@ -638,6 +700,7 @@ const contactUs = async (req, res) => {
 };
 
 export {
+  listAdminProducts,
   retryRefund,
   logoutAdmin,
   getAdminDetails,

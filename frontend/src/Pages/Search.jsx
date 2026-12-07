@@ -1,39 +1,58 @@
-import { useContext, useState, useMemo, useEffect } from 'react';
+import { useContext, useState, useEffect } from 'react';
+import axios from 'axios';
 import { ShopContext } from '../config/ShopContext';
 import { Link } from 'react-router-dom';
 import { Eye } from 'lucide-react';
 import { optimizeImage } from '../Utility/image';
 
 const Search = () => {
-    const { allProducts, currency, productsLoading } = useContext(ShopContext);
+    const { currency, backendUrl } = useContext(ShopContext);
     const [searchTerm, setSearchTerm] = useState("");
     const [debouncedTerm, setDebouncedTerm] = useState("");
+    const [filteredProducts, setFilteredProducts] = useState([]);
+    const [total, setTotal] = useState(0);
+    const [searching, setSearching] = useState(false);
+    const [searchError, setSearchError] = useState(false);
 
-    // Filter once the customer pauses typing instead of on every keystroke
+    // Search once the customer pauses typing instead of on every keystroke
     useEffect(() => {
-        const timer = setTimeout(() => setDebouncedTerm(searchTerm), 250);
+        const timer = setTimeout(() => setDebouncedTerm(searchTerm.trim()), 300);
         return () => clearTimeout(timer);
     }, [searchTerm]);
 
-    const isTyping = searchTerm.trim() !== debouncedTerm.trim();
-    const isPending = productsLoading || isTyping;
+    // The server does the matching; an outdated request is cancelled
+    useEffect(() => {
+        if (!debouncedTerm) {
+            setFilteredProducts([]);
+            setTotal(0);
+            setSearchError(false);
+            return;
+        }
+        const controller = new AbortController();
+        setSearching(true);
+        setSearchError(false);
+        axios.get(`${backendUrl}/api/products/search`, {
+            params: { q: debouncedTerm },
+            signal: controller.signal,
+        })
+            .then(({ data }) => {
+                setFilteredProducts(data.success ? data.items : []);
+                setTotal(data.success ? data.total : 0);
+            })
+            .catch((error) => {
+                if (axios.isCancel(error)) return;
+                setFilteredProducts([]);
+                setTotal(0);
+                setSearchError(true);
+            })
+            .finally(() => {
+                if (!controller.signal.aborted) setSearching(false);
+            });
+        return () => controller.abort();
+    }, [debouncedTerm, backendUrl]);
 
-    // Filter Logic
-    const filteredProducts = useMemo(() => {
-        if (!allProducts) return [];
-        if (!debouncedTerm.trim()) return [];
-
-        const searchWords = debouncedTerm.toLowerCase().split(/\s+/).filter(Boolean);
-
-        return allProducts.filter(item => {
-            const title = item.title?.toLowerCase() || "";
-            const category = item.category?.toLowerCase() || "";
-
-            return searchWords.every(word =>
-                title.includes(word) || category.includes(word)
-            );
-        });
-    }, [allProducts, debouncedTerm]);
+    const isTyping = searchTerm.trim() !== debouncedTerm;
+    const isPending = searching || isTyping;
 
     return (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 mt-15 min-h-screen">
@@ -60,7 +79,13 @@ const Search = () => {
 
                 {searchTerm.trim() && (
                     <p className="mt-4 text-(--color-green) animate-pulse text-lg font-semibold">
-                        {isPending ? "Searching..." : `Showing ${filteredProducts.length} items for your search`}
+                        {isPending
+                            ? "Searching..."
+                            : searchError
+                                ? "Search is unavailable right now. Please try again."
+                                : total > filteredProducts.length
+                                    ? `Showing the top ${filteredProducts.length} of ${total} items. Add more words to narrow it down.`
+                                    : `Showing ${filteredProducts.length} items for your search`}
                     </p>
                 )}
             </div>
@@ -120,7 +145,7 @@ const Search = () => {
             </div>
 
             {/* Empty State */}
-            {searchTerm.trim() && !isPending && filteredProducts.length === 0 && (
+            {searchTerm.trim() && !isPending && !searchError && filteredProducts.length === 0 && (
                 <div className="text-center py-24">
                     <div className="bg-gray-50 w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-4">
                         <svg className="w-10 h-10 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">

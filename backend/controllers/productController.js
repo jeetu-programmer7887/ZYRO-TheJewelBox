@@ -3,33 +3,158 @@ import mongoose from "mongoose";
 import Groq from "groq-sdk";
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+const GROQ_VISION_MODEL = process.env.GROQ_VISION_MODEL || "qwen/qwen3.8-27b";
 
 // Public catalogue responses can be cached briefly by browsers and by the
 // CDN in front of the API; stale copies are served while a fresh one loads.
 const PUBLIC_CACHE = 'public, max-age=60, s-maxage=300, stale-while-revalidate=600';
 
-//Gives all products list
+// Only the fields a product card needs
+const CARD_FIELDS = {
+  _id: 1,
+  title: 1,
+  slug: 1,
+  price: 1,
+  comparePrice: 1,
+  thumbnail: 1,
+  category: 1,
+  variants: 1,
+  averageRating: 1,
+  createdAt: 1,
+  images: { $slice: 2 },
+};
+
+const ACTIVE = { isActive: { $ne: false } };
+
+const SORTS = {
+  // Original catalogue order (oldest first); _id keeps pages stable
+  default: { createdAt: 1, _id: 1 },
+  newest: { createdAt: -1, _id: -1 },
+  "price-asc": { price: 1, _id: 1 },
+  "price-desc": { price: -1, _id: -1 },
+};
+
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const toInt = (value, fallback, min, max) => {
+  const n = Number.parseInt(value, 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(Math.max(n, min), max);
+};
+
+const isValidCategory = (category) =>
+  typeof category === "string" && category.length <= 50 && /^[\w &-]+$/.test(category);
+
+// Paginated product list, optionally filtered by category
+// GET /api/products/list?category=Necklace&page=1&limit=12&sort=newest
 const listProducts = async (req, res) => {
   try {
-    const allProducts = await productModel.find({ isActive: { $ne: false } }).select({
-      _id: 1,
-      title: 1,
-      slug: 1,
-      price: 1,
-      comparePrice: 1,
-      thumbnail: 1,
-      category: 1,
-      variants: 1,
-      averageRating: 1,
-      createdAt: 1,
-      images: { $slice: 2 },
-    }).lean();
+    const { category, sort } = req.query;
+    const page = toInt(req.query.page, 1, 1, 10000);
+    const limit = toInt(req.query.limit, 24, 1, 48);
+
+    const filter = { ...ACTIVE };
+    if (category !== undefined) {
+      if (!isValidCategory(category)) {
+        return res.status(400).json({ success: false, message: "Invalid category" });
+      }
+      filter.category = category;
+    }
+
+    const [items, total] = await Promise.all([
+      productModel.find(filter)
+        .select(CARD_FIELDS)
+        .sort(SORTS[sort] || SORTS.default)
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      productModel.countDocuments(filter),
+    ]);
 
     res.set('Cache-Control', PUBLIC_CACHE);
-    return res.json({ success: true, allProducts });
+    return res.json({ success: true, items, total, page, limit, hasMore: page * limit < total });
   } catch (error) {
     console.error("Product Listing Error:", error);
     return res.status(500).json({ success: false, message: "Couldn't load products" });
+  }
+};
+
+// The newest products from each category
+// GET /api/products/new-arrivals?perCategory=8
+const getNewArrivals = async (req, res) => {
+  try {
+    const perCategory = toInt(req.query.perCategory, 8, 1, 24);
+    const categories = (await productModel.distinct("category", ACTIVE)).sort();
+
+    const groups = await Promise.all(categories.map((category) =>
+      productModel.find({ ...ACTIVE, category })
+        .select(CARD_FIELDS)
+        .sort(SORTS.newest)
+        .limit(perCategory)
+        .lean()
+    ));
+
+    res.set('Cache-Control', PUBLIC_CACHE);
+    return res.json({ success: true, items: groups.flat() });
+  } catch (error) {
+    console.error("New Arrivals Error:", error);
+    return res.status(500).json({ success: false, message: "Couldn't load new arrivals" });
+  }
+};
+
+// Card details for a known set of products (wishlist)
+// GET /api/products/by-ids?ids=id1,id2
+const getProductsByIds = async (req, res) => {
+  try {
+    const raw = typeof req.query.ids === "string" ? req.query.ids : "";
+    const ids = [...new Set(raw.split(",").map(id => id.trim()))]
+      .filter(id => /^[0-9a-fA-F]{24}$/.test(id));
+
+    if (ids.length > 100) {
+      return res.status(400).json({ success: false, message: "Too many products requested" });
+    }
+    if (!ids.length) return res.json({ success: true, items: [] });
+
+    const items = await productModel.find({ ...ACTIVE, _id: { $in: ids } })
+      .select(CARD_FIELDS)
+      .lean();
+
+    res.set('Cache-Control', 'public, max-age=60');
+    return res.json({ success: true, items });
+  } catch (error) {
+    console.error("Products By Ids Error:", error);
+    return res.status(500).json({ success: false, message: "Couldn't load products" });
+  }
+};
+
+// Every word must appear in the title or category
+// GET /api/products/search?q=gold+ring&limit=48
+const searchProducts = async (req, res) => {
+  try {
+    const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
+    const limit = toInt(req.query.limit, 48, 1, 48);
+    const words = q.split(/\s+/).filter(Boolean).slice(0, 8);
+
+    if (!words.length) return res.json({ success: true, items: [], total: 0 });
+
+    const filter = {
+      ...ACTIVE,
+      $and: words.map((word) => {
+        const pattern = new RegExp(escapeRegex(word), "i");
+        return { $or: [{ title: pattern }, { category: pattern }] };
+      }),
+    };
+
+    const [items, total] = await Promise.all([
+      productModel.find(filter).select(CARD_FIELDS).sort(SORTS.newest).limit(limit).lean(),
+      productModel.countDocuments(filter),
+    ]);
+
+    res.set('Cache-Control', PUBLIC_CACHE);
+    return res.json({ success: true, items, total });
+  } catch (error) {
+    console.error("Product Search Error:", error);
+    return res.status(500).json({ success: false, message: "Search failed" });
   }
 };
 
@@ -128,7 +253,7 @@ const analyzeImage = async (req, res) => {
     let response;
     try {
       response = await groq.chat.completions.create({
-        model: "qwen/qwen3.6-27b",
+        model: GROQ_VISION_MODEL,
         response_format: { type: "json_object" },
         reasoning_effort: "none",
         messages: buildMessages(),
@@ -143,7 +268,7 @@ const analyzeImage = async (req, res) => {
         );
         try {
           response = await groq.chat.completions.create({
-            model: "qwen/qwen3.6-27b",
+            model: GROQ_VISION_MODEL,
             reasoning_effort: "none",
             messages: buildMessages(),
             max_tokens: 1200,
@@ -273,4 +398,4 @@ const getStock = async (req, res) => {
   }
 };
 
-export { listProducts, getStock, analyzeImage, getProductDetails };
+export { listProducts, getNewArrivals, getProductsByIds, searchProducts, getStock, analyzeImage, getProductDetails };
