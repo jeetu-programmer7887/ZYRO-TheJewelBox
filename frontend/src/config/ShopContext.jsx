@@ -7,9 +7,6 @@ const backendUrl = import.meta.env.VITE_BACKEND_URL;
 // eslint-disable-next-line react-refresh/only-export-components
 export const ShopContext = createContext();
 
-const PRODUCTS_CACHE_KEY = 'zyro:products:v1';
-const PRODUCTS_CACHE_TTL = 10 * 60 * 1000; // 10 minutes
-
 // Storage can throw (private mode, blocked site data), so every access is guarded.
 const readJSON = (storage, key, fallback) => {
   try {
@@ -33,11 +30,6 @@ const ShopContextProvider = (props) => {
   // Route guards wait on this so they don't redirect a real user before
   // we actually know their auth state.
   const [authChecked, setAuthChecked] = useState(false);
-
-  // Show the last product list instantly (stale-while-revalidate), then refresh it.
-  const cachedProducts = readJSON(sessionStorage, PRODUCTS_CACHE_KEY, null);
-  const [allProducts, setAllProducts] = useState(cachedProducts?.items || []);
-  const [productsLoading, setProductsLoading] = useState(!cachedProducts?.items?.length);
 
   const [cartItems, setCartItems] = useState({});
   // Bumped whenever the server confirms a cart change; server-priced views
@@ -119,50 +111,11 @@ const ShopContextProvider = (props) => {
     setCartItems({});
   };
 
-  // Product Data Fetching
-  const getProductData = async () => {
-    const cached = readJSON(sessionStorage, PRODUCTS_CACHE_KEY, null);
-    if (cached?.items?.length && Date.now() - cached.savedAt < PRODUCTS_CACHE_TTL) {
-      setProductsLoading(false);
-      return;
-    }
-    try {
-      const response = await axios.get(backendUrl + "/api/products/list");
-      if (response.data.success) {
-        setAllProducts(response.data.allProducts);
-        writeJSON(sessionStorage, PRODUCTS_CACHE_KEY, { items: response.data.allProducts, savedAt: Date.now() });
-      } else {
-        toast.error(response.data.message);
-      }
-    } catch {
-      if (!cached?.items?.length) {
-        toast.error("Couldn't load products. Please check your connection and refresh.", { toastId: 'products-error' });
-      }
-    } finally {
-      setProductsLoading(false);
-    }
-  };
-
+  // Products are now loaded per page (see Utility/useProducts.js);
+  // drop the old full-catalogue copy from earlier visits.
   useEffect(() => {
-    getProductData();
+    try { sessionStorage.removeItem('zyro:products:v1'); } catch { /* ignore */ }
   }, []);
-
-  // From each category, the 8 most recently added products
-  const newArrivals = useMemo(() => {
-    if (!allProducts?.length) return [];
-    const byNewest = (a, b) => new Date(b.createdAt) - new Date(a.createdAt);
-
-    const productsByCategory = allProducts.reduce((acc, item) => {
-      const category = item.category || 'uncategorized';
-      (acc[category] ||= []).push(item);
-      return acc;
-    }, {});
-
-    const perCategory = Object.values(productsByCategory)
-      .flatMap(categoryProducts => [...categoryProducts].sort(byNewest).slice(0, 8));
-
-    return perCategory.length ? perCategory : [...allProducts].sort(byNewest).slice(0, 8);
-  }, [allProducts]);
 
   // Wishlist Logic
   const getWishlistData = async () => {
@@ -343,32 +296,15 @@ const ShopContextProvider = (props) => {
 
   const getWishlistCount = () => wishlist.length;
 
-  // Cart lines joined with product details (used by Cart and checkout)
-  const cartData = useMemo(() => {
-    if (!allProducts.length) return [];
-    const byId = new Map(allProducts.map(p => [p._id, p]));
-    const lines = [];
-    for (const id in cartItems) {
-      if (cartItems[id] > 0) {
-        const productInfo = byId.get(id);
-        if (productInfo) {
-          lines.push({ id: productInfo.slug, quantity: cartItems[id], ...productInfo });
-        }
-      }
-    }
-    return lines;
-  }, [cartItems, allProducts]);
-
   // Provider Value: memoized so consumers only re-render when shared state changes
   const value = useMemo(() => ({
     otp, setTotp,
     user, setUser, authChecked, backendUrl, logout, refreshSession,
-    allProducts, productsLoading, refreshProducts: getProductData, cartLoading,
+    cartLoading,
     currency, deliveryFee,
     addToCart, cartItems, setCartItems, updateQuantity, getCartCount, cartVersion, refreshCart: getUserCart,
     wishlist, addToWishlist, removeFromWishlist, getWishlistData, getWishlistCount,
-    cartData, newArrivals,
-  }), [otp, user, authChecked, allProducts, productsLoading, cartLoading, cartItems, cartVersion, wishlist, cartData, newArrivals]);
+  }), [otp, user, authChecked, cartLoading, cartItems, cartVersion, wishlist]);
 
   return (
     <ShopContext.Provider value={value}>{props.children}</ShopContext.Provider>

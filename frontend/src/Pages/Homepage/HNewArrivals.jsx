@@ -1,6 +1,6 @@
-import React, { useEffect ,useRef ,useContext } from 'react'
+import React, { useEffect ,useRef } from 'react'
 import { NavLink } from 'react-router-dom'
-import { ShopContext } from '../../config/ShopContext'
+import { useNewArrivals } from '../../Utility/useProducts'
 import { Link } from 'react-router-dom'
 import SkeletonCard from '../../Components/Skeleton'
 import { optimizeImage } from '../../Utility/image';
@@ -33,7 +33,7 @@ const HNewArrivals = () => {
   const maskRef = useRef(null);
   const sectionRef = useRef(null);
   const productRef = useRef(null);
-  const { newArrivals, productsLoading } = useContext(ShopContext);
+  const { items: newArrivals, loading: productsLoading } = useNewArrivals();
   
 
   useEffect(() => {

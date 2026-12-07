@@ -1,12 +1,11 @@
-import { useContext } from 'react'
 import HeroSection from '../Components/HeroSection'
 import { Link } from 'react-router-dom'
-import { ShopContext } from '../config/ShopContext'
 import SkeletonCard from '../Components/Skeleton'
 import Cards from '../Components/Cards'
+import { useNewArrivals } from '../Utility/useProducts'
 
 const NewArrivals = () => {
-  const { newArrivals, productsLoading } = useContext(ShopContext);
+  const { items: newArrivals, loading: productsLoading } = useNewArrivals();
 
   return (
     <>

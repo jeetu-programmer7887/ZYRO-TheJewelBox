@@ -2,16 +2,14 @@ import React, { useContext } from 'react';
 import { ShopContext } from '../config/ShopContext.jsx';
 import WishlistCard from '../Components/WishlistCard';
 import { Link } from 'react-router-dom';
+import { useProductsByIds } from '../Utility/useProducts';
 
 const Wishlist = () => {
-    const { wishlist, allProducts, productsLoading } = useContext(ShopContext);
-    // Only wait while the product list is actually loading
-    const loading = productsLoading && !allProducts?.length;
-
-    const wishlistItems = (wishlist || [])
-        .map(id => allProducts.find(product => product._id === id))
-        .filter(Boolean)
-        .reverse();
+    const { wishlist } = useContext(ShopContext);
+    // Fetch only the wishlisted products, newest first
+    const { products, loading: fetching } = useProductsByIds([...(wishlist || [])].reverse());
+    const loading = fetching && !products.length;
+    const wishlistItems = products;
 
     return (
         <div className="bg-(--color-green)/1 lg:pb-20 lg:pt-10 mt-20 lg:mt-20 pt-5 px-4 pb-20 md:px-10 lg:px-15">

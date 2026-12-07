@@ -1,4 +1,4 @@
-import React, { useContext, useState, useMemo, useEffect } from 'react';
+import React, { useContext, useState, useEffect, useCallback } from 'react';
 import { ShopContext } from '../config/ShopContext';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -6,44 +6,106 @@ import Swal from 'sweetalert2';
 import { exportToCSV } from '../Utility/exportCSV.js';
 import { useNavigate, useLocation } from 'react-router-dom';
 
+const PAGE_SIZE = 50;
+const STOCK_PARAM = { "Low Stock": "low", "Out of Stock": "out" };
+
 const AdminListProducts = () => {
-  const { allProducts, currency, backendUrl } = useContext(ShopContext);
+  const { currency, backendUrl } = useContext(ShopContext);
   const navigate = useNavigate();
   const location = useLocation();
 
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filterCategory, setFilterCategory] = useState("All");
-  const [filterStock, setFilterStock] = useState("All");
+  const [filterStock, setFilterStock] = useState(
+    () => new URLSearchParams(location.search).get('filter') === 'low-stock' ? "Low Stock" : "All"
+  );
+
+  const [filteredProducts, setFilteredProducts] = useState([]);
+  const [categories, setCategories] = useState(["All"]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    const stockFilter = params.get('filter');
-    if (stockFilter === 'low-stock') {
-      setFilterStock("Low Stock");
-    }
+    if (params.get('filter') === 'low-stock') setFilterStock("Low Stock");
   }, [location]);
 
-  const categories = useMemo(() => {
-    if (!allProducts) return [];
-    return ["All", ...new Set(allProducts.map(item => item.category))];
-  }, [allProducts]);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
 
-  const filteredProducts = useMemo(() => {
-    return allProducts?.filter(item => {
-      const totalStock = item.variants?.reduce((acc, v) => acc + v.stock, 0) || 0;
-      const matchesSearch = item.title.toLowerCase().includes(searchTerm.toLowerCase());
-      const matchesCategory = filterCategory === "All" || item.category === filterCategory;
+  const fetchProducts = useCallback((pageToLoad, extra = {}) =>
+    axios.get(`${backendUrl}/api/admin/products`, {
+      params: {
+        search: debouncedSearch || undefined,
+        category: filterCategory !== "All" ? filterCategory : undefined,
+        stock: STOCK_PARAM[filterStock],
+        page: pageToLoad,
+        limit: PAGE_SIZE,
+        ...extra,
+      },
+    }).then(({ data }) => {
+      if (!data.success) throw new Error(data.message);
+      return data;
+    }), [backendUrl, debouncedSearch, filterCategory, filterStock]);
 
-      let matchesStock = true;
-      if (filterStock === "Low Stock") {
-        matchesStock = totalStock > 0 && totalStock < 10;
-      } else if (filterStock === "Out of Stock") {
-        matchesStock = totalStock === 0;
-      }
+  // Any filter change starts again from the first page
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    fetchProducts(1)
+      .then(data => {
+        if (cancelled) return;
+        setFilteredProducts(data.items);
+        setTotal(data.total);
+        setPage(1);
+        setHasMore(data.hasMore);
+        setCategories(["All", ...data.categories]);
+      })
+      .catch(() => { if (!cancelled) toast.error("Couldn't load products"); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [fetchProducts]);
 
-      return matchesSearch && matchesCategory && matchesStock;
-    }).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-  }, [allProducts, searchTerm, filterCategory, filterStock]);
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const data = await fetchProducts(page + 1);
+      setFilteredProducts(prev => [...prev, ...data.items]);
+      setPage(page + 1);
+      setHasMore(data.hasMore);
+      setTotal(data.total);
+    } catch {
+      toast.error("Couldn't load more products");
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  // The export covers every matching product, not just the loaded pages
+  const exportCSV = async () => {
+    setExporting(true);
+    try {
+      const data = await fetchProducts(1, { export: true });
+      exportToCSV(data.items.map(p => ({
+        Title: p.title,
+        Category: p.category,
+        Price: p.price,
+        Total_Stock: p.totalStock || 0,
+        Status: p.isActive === false ? "Inactive" : "Active"
+      })), "ZYRO_Inventory");
+    } catch {
+      toast.error("Couldn't export products");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const removeProduct = async (_id) => {
     const result = await Swal.fire({
@@ -62,11 +124,12 @@ const AdminListProducts = () => {
         const { data } = await axios.delete(`${backendUrl}/api/admin/remove/${_id}`);
         if (data.success) {
           toast.success(data.message);
-          setTimeout(() => { window.location.reload(); }, 1500);
+          setFilteredProducts(prev => prev.filter(p => p._id !== _id));
+          setTotal(t => Math.max(0, t - 1));
         } else {
           toast.error(data.message);
         }
-      } catch (error) {
+      } catch {
         toast.error("An error occurred while deleting.");
       }
     }
@@ -77,27 +140,21 @@ const AdminListProducts = () => {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
         <div>
           <h3 className="text-2xl font-bold text-gray-800 tracking-tight">Product Management</h3>
-          <p className="text-sm text-gray-500 font-medium">Showing: {filteredProducts?.length || 0} items</p>
+          <p className="text-sm text-gray-500 font-medium">
+            {loading ? "Loading..." : `Showing: ${filteredProducts.length} of ${total} items`}
+          </p>
         </div>
 
         <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
           <button
-            onClick={() => {
-              const dataToExport = filteredProducts.map(p => ({
-                Title: p.title,
-                Category: p.category,
-                Price: p.price,
-                Total_Stock: p.variants?.reduce((acc, v) => acc + v.stock, 0) || 0,
-                Status: p.isActive ? "Active" : "Inactive"
-              }));
-              exportToCSV(dataToExport, "ZYRO_Inventory");
-            }}
+            onClick={exportCSV}
+            disabled={exporting || total === 0}
             className="flex cursor-pointer items-center gap-2 px-4 py-2.5 bg-(--color-green) text-(--color-gold) rounded-xl font-bold text-xs hover:bg-(--color-gold) hover:text-white transition-all shadow-sm shrink-0"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
-            EXPORT CSV
+            {exporting ? "EXPORTING..." : "EXPORT CSV"}
           </button>
           <div className="relative flex-1">
             <input
@@ -136,7 +193,9 @@ const AdminListProducts = () => {
       </div>
 
       <div className="flex flex-col gap-4">
-        {filteredProducts && filteredProducts.length > 0 ? (
+        {loading ? (
+          <div className="text-center py-20 text-gray-400 font-medium">Loading products...</div>
+        ) : filteredProducts.length > 0 ? (
           filteredProducts.map((item) => {
             const totalStock = item.variants?.reduce((acc, v) => acc + v.stock, 0) || 0;
             const isLowStock = totalStock > 0 && totalStock < 10;
@@ -161,6 +220,9 @@ const AdminListProducts = () => {
                   <p className="text-sm lg:text-base font-bold text-(--color-green)" title={item.title}>
                     {item.title}
                   </p>
+                  {item.isActive === false && (
+                    <span className="self-center sm:self-start text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-gray-200 text-gray-600">Inactive</span>
+                  )}
                 </div>
 
                 <div className="hidden sm:flex flex-col items-center justify-center bg-gray-100/50 py-2 px-3 rounded-xl w-full">
@@ -215,6 +277,16 @@ const AdminListProducts = () => {
             <p className="text-gray-400 font-medium italic">No products match your current filters.</p>
             <button onClick={() => { setFilterCategory("All"); setFilterStock("All"); setSearchTerm(""); }} className="mt-4 text-(--color-gold) font-bold text-sm underline underline-offset-4">Reset All Filters</button>
           </div>
+        )}
+
+        {!loading && hasMore && (
+          <button
+            onClick={loadMore}
+            disabled={loadingMore}
+            className="self-center mt-2 px-6 py-2.5 bg-(--color-green) text-(--color-gold) rounded-xl font-bold text-xs hover:bg-(--color-gold) hover:text-white transition-all disabled:opacity-60"
+          >
+            {loadingMore ? "LOADING..." : `LOAD MORE (${total - filteredProducts.length} left)`}
+          </button>
         )}
       </div>
     </div>
