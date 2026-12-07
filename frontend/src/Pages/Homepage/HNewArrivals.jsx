@@ -4,6 +4,7 @@ import { useNewArrivals } from '../../Utility/useProducts'
 import { Link } from 'react-router-dom'
 import SkeletonCard from '../../Components/Skeleton'
 import { optimizeImage } from '../../Utility/image';
+import { Reveal, LoadingImage } from '../../Components/Motion';
 
 
 const Cards = ({title,image,price,id,originalPrice}) => {
@@ -13,9 +14,10 @@ const Cards = ({title,image,price,id,originalPrice}) => {
   return ( 
   
   
+    <Reveal>
     <Link to={`/product/${id}`} className="newArrivalCard bg-white lg:h-[37vh] h-[30vh] sm:h-90 md:h-100 rounded-lg shadow-md flex flex-col transition-all duration-300 ease-out hover:-translate-y-2 hover:shadow-xl  hover:cursor-pointer">
-        <div className="image flex-2 group rounded-t-lg  overflow-hidden">
-          <img className="h-full w-full object-cover group-hover:scale-[1.06] rounded-t-lg transition-transform duration-500 ease-out " src={optimizeImage(image, 500)} alt={title} loading="lazy" decoding="async"
+        <div className="image relative flex-2 group rounded-t-lg  overflow-hidden">
+          <LoadingImage overlayClassName="rounded-t-lg" className="h-full w-full object-cover group-hover:scale-[1.06] rounded-t-lg transition-transform duration-500 ease-out " src={optimizeImage(image, 500)} alt={title} loading="lazy" decoding="async"
           />
         </div>
 
@@ -26,6 +28,7 @@ const Cards = ({title,image,price,id,originalPrice}) => {
         <p className="text-gray-500 gap-2 flex text-sm text-center transition-all duration-300 "><span className=''>₹{price}</span>{hasDiscount && <span className='line-through text-gray-400'>₹{originalPrice}</span>}{discount > 0 && <span className='text-green-600 font-bold'>SAVE {discount}%</span>} </p>
         </div>
         </Link>  
+    </Reveal>
   )
 }
 

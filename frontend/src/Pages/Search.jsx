@@ -4,6 +4,7 @@ import { ShopContext } from '../config/ShopContext';
 import { Link } from 'react-router-dom';
 import { Eye } from 'lucide-react';
 import { optimizeImage } from '../Utility/image';
+import { Reveal, LoadingImage } from '../Components/Motion';
 
 const Search = () => {
     const { currency, backendUrl } = useContext(ShopContext);
@@ -59,7 +60,7 @@ const Search = () => {
 
             {/* Search Header */}
             <div className="flex flex-col items-center mb-12">
-                <h1 className="text-3xl font-bold text-(--color-green) mb-6">Search our Collection</h1>
+                <h1 className="zy-rise text-3xl font-bold text-(--color-green) mb-6">Search our Collection</h1>
 
                 <div className="relative w-full max-w-2xl">
                     <input
@@ -93,11 +94,12 @@ const Search = () => {
             {/* Results Grid */}
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
                 {filteredProducts.map((item) => (
-                    <div key={item.slug} className="group bg-gray-100 flex flex-col h-full rounded-xl overflow-hidden border border-gray-200 shadow-sm hover:drop-shadow-lg transition-all duration-300">
+                    <Reveal key={item.slug} className="h-full">
+                    <div className="group bg-gray-100 flex flex-col h-full rounded-xl overflow-hidden border border-gray-200 shadow-sm hover:drop-shadow-lg transition-all duration-300">
 
                         {/* Image Section */}
                         <Link to={`/product/${item._id}`} className="relative w-full aspect-4/5 sm:aspect-square overflow-hidden bg-gray-50">
-                            <img
+                            <LoadingImage
                                 className="w-full h-full object-cover transition-transform duration-700 ease-in-out group-hover:scale-110"
                                 src={optimizeImage(item.images?.[0] || item.image, 500)}
                                 alt={item.title}
@@ -141,6 +143,7 @@ const Search = () => {
                             </div>
                         </div>
                     </div>
+                    </Reveal>
                 ))}
             </div>
 

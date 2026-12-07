@@ -3,10 +3,13 @@ import { AiOutlineMinus, AiOutlinePlus } from 'react-icons/ai';
 import { ShopContext } from '../config/ShopContext';
 import { Link, useNavigate } from 'react-router-dom';
 import { RxCross2 } from "react-icons/rx";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion as Motion, AnimatePresence, MotionConfig } from "framer-motion";
 import { IoWarningOutline, IoRocketOutline, IoCheckmarkCircle } from "react-icons/io5";
 import { optimizeImage } from '../Utility/image';
 import useCheckoutQuote from '../Utility/useCheckoutQuote';
+import { PageLoader, LoadingImage } from '../Components/Motion';
+
+const EASE_OUT = [0.22, 1, 0.36, 1];
 
 const Cart = () => {
   const { currency, updateQuantity, cartLoading, user, authChecked } = useContext(ShopContext);
@@ -49,46 +52,12 @@ const Cart = () => {
   const total = quote ? quote.subtotal + quote.deliveryFee : 0;
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="bg-(--color-green)/1 lg:pb-20 lg:pt-10 mt-20 lg:mt-20 pt-5 px-4 pb-20 md:px-10 lg:px-15">
-      <style>
-        {`
-                @keyframes infinity-flow {
-                    0% { stroke-dashoffset: 440; }
-                    100% { stroke-dashoffset: 0; }
-                }
-                .animate-infinity {
-                    animation: infinity-flow 2.5s linear infinite;
-                }
-                `}
-      </style>
-      <h1 className="text-2xl lg:text-4xl text-(--color-green) mb-8 other">My Cart</h1>
+      <h1 className="zy-rise text-2xl lg:text-4xl text-(--color-green) mb-8 other">My Cart</h1>
 
       {loading ? (
-        <div className="flex flex-col items-center justify-center min-h-[40vh] space-y-6">
-          <div className="relative">
-            <svg width="120" height="60" viewBox="0 0 100 50" className="text-(--color-green)">
-              {/* Background Track */}
-              <path
-                d="M25,45 C5,45 5,5 25,5 C45,5 55,45 75,45 C95,45 95,5 75,5 C55,5 45,45 25,45 Z"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="4"
-                strokeOpacity="0.1"
-              />
-              {/* Animated Path */}
-              <path
-                d="M25,45 C5,45 5,5 25,5 C45,5 55,45 75,45 C95,45 95,5 75,5 C55,5 45,45 25,45 Z"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="4"
-                strokeLinecap="round"
-                strokeDasharray="110 330"
-                className="animate-infinity"
-              />
-            </svg>
-          </div>
-          <p className="text-sm font-semibold tracking-[0.2em] text-(--color-green) animate-pulse uppercase">Preparing your bag</p>
-        </div>
+        <PageLoader label="Preparing your bag" className="min-h-[40vh]" />
       ) : (
         <>
           {validatedCart.length > 0 ? (
@@ -97,18 +66,21 @@ const Cart = () => {
               {/* Left Side: Cart Items */}
               <div className="w-full lg:w-2/3">
                 <AnimatePresence initial={true}>
-                  {validatedCart.map((item) => (
-                    <motion.div
+                  {validatedCart.map((item, index) => (
+                    <Motion.div
                       key={item._id}
                       layout
-                      initial={{ opacity: 1, x: -30 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      exit={{ opacity: 0, x: -120 }}
+                      initial={{ opacity: 0, y: 24 }}
+                      animate={{ opacity: 1, y: 0, transition: { duration: 0.7, ease: EASE_OUT, delay: Math.min(index, 6) * 0.07 } }}
+                      exit={{ opacity: 0, x: -120, transition: { duration: 0.4, ease: EASE_OUT } }}
+                      transition={{ layout: { duration: 0.5, ease: EASE_OUT } }}
                       className={`py-6 px-3 lg:px-5 border lg:border-t-0 lg:border-x-0 lg:border-b flex gap-4 md:gap-6 mb-4 lg:mb-0 rounded-lg lg:rounded-none transition-colors duration-300
                         ${item.isOutOfStock ? 'bg-red-50 border-red-200' : 'bg-white lg:bg-transparent border-gray-300'}`}
                     >
                       <Link to={`/product/${item.id}`} className="shrink-0 group relative">
-                        <img
+                        <LoadingImage
+                          loaderSize={44}
+                          overlayClassName="rounded-lg"
                           src={optimizeImage(item.image, 400)}
                           alt={item.title}
                           loading="lazy"
@@ -142,7 +114,7 @@ const Cart = () => {
                               </p>
                             ) : null}
                           </div>
-                          <button onClick={() => updateQuantity(item._id, 0)} aria-label={`Remove ${item.title} from bag`} className="text-gray-500 cursor-pointer hover:text-black transition-colors p-1">
+                          <button onClick={() => updateQuantity(item._id, 0)} aria-label={`Remove ${item.title} from bag`} className="text-gray-500 cursor-pointer hover:text-black hover:rotate-90 active:scale-90 transition-all duration-300 p-1">
                             <RxCross2 size={22} />
                           </button>
                         </div>
@@ -154,15 +126,15 @@ const Cart = () => {
                                 onClick={() => updateQuantity(item._id, item.exceedsStock ? item.maxQuantity : item.quantity - 1)}
                                 disabled={item.quantity <= 1 || item.isOutOfStock}
                                 aria-label="Decrease quantity"
-                                className="p-1 lg:p-2 disabled:opacity-30">
+                                className="p-1 lg:p-2 cursor-pointer rounded-md transition-all duration-200 hover:bg-gray-100 active:scale-90 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent">
                                 <AiOutlineMinus size={14} />
                               </button>
-                              <span className="px-3 lg:px-4 font-semibold text-sm lg:text-base">{item.quantity}</span>
+                              <span className="px-3 lg:px-4 font-semibold text-sm lg:text-base min-w-[2.5ch] text-center overflow-hidden"><span key={item.quantity} className="zy-num-pop">{item.quantity}</span></span>
                               <button
                                 onClick={() => updateQuantity(item._id, item.quantity + 1)}
                                 disabled={item.isOutOfStock || item.quantity >= item.maxQuantity}
                                 aria-label="Increase quantity"
-                                className="p-1 lg:p-2 disabled:opacity-30 disabled:cursor-not-allowed">
+                                className="p-1 lg:p-2 cursor-pointer rounded-md transition-all duration-200 hover:bg-gray-100 active:scale-90 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent">
                                 <AiOutlinePlus size={14} />
                               </button>
                             </div>
@@ -175,13 +147,13 @@ const Cart = () => {
                           </div>
                         </div>
                       </div>
-                    </motion.div>
+                    </Motion.div>
                   ))}
                 </AnimatePresence>
               </div>
 
               {/* Right Side: Order Summary */}
-              <div className='w-full lg:w-1/3'>
+              <div className='w-full lg:w-1/3 zy-rise' style={{ '--d': '200ms' }}>
                 <div className="border bg-white border-gray-300 px-5 py-6 lg:sticky lg:top-25 rounded-lg shadow-sm">
                   <p className='text-lg lg:text-xl para pb-5 border-b border-gray-300'>Order Summary</p>
 
@@ -248,7 +220,7 @@ const Cart = () => {
                     className={`w-full py-3 my-3 rounded-lg font-bold tracking-widest transition-all duration-500 
                         ${hasOutOfStockItems
                         ? 'bg-gray-200 text-gray-400 cursor-not-allowed border border-gray-300'
-                        : 'cursor-pointer bg-(--color-green) hover:bg-(--color-gold) text-white'}`}
+                        : 'cursor-pointer bg-(--color-green) hover:bg-(--color-gold) hover:-translate-y-0.5 hover:shadow-lg active:scale-[0.98] text-white'}`}
                   >
                     {hasOutOfStockItems ? 'FIX CART TO CHECKOUT' : 'PROCEED TO CHECKOUT'}
                   </button>
@@ -262,7 +234,7 @@ const Cart = () => {
 
             </div>
           ) : (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-center py-20 para">
+            <Motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: EASE_OUT }} className="text-center py-20 para">
               <h2 className="text-2xl text-gray-400">Your cart is empty</h2>
               {!user?.isLoggedIn && (
                 <p className="text-sm text-gray-500 mt-2">
@@ -270,11 +242,12 @@ const Cart = () => {
                 </p>
               )}
               <Link to="/" className="text-(--color-green) underline mt-4 inline-block">Discover our exquisite collection</Link>
-            </motion.div>
+            </Motion.div>
           )}
         </>
       )}
     </div>
+    </MotionConfig>
   );
 };
 
